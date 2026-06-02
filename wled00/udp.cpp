@@ -485,6 +485,9 @@ void handleNotifications()
   //unlock strip when realtime UDP times out
   if (realtimeMode && millis() > realtimeTimeout) exitRealtime();
 
+  // Keep Art-Net discovery alive even if controller stops polling for a while.
+  handleArtnetPollReplyKeepAlive();
+
   //receive UDP notifications
   if (!udpConnected) return;
 

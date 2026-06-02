@@ -874,6 +874,7 @@ void WLED::initInterfaces()
     ntpConnected = ntpUdp.begin(ntpLocalPort);
 
   e131.begin(e131Multicast, e131Port, e131Universe, E131_MAX_UNIVERSE_COUNT);
+  
   ddp.begin(false, DDP_DEFAULT_PORT);
   reconnectHue();
   interfacesInited = true;

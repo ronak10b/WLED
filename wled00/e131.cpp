@@ -4,6 +4,21 @@
 #define MAX_4_CH_LEDS_PER_UNIVERSE 128
 #define MAX_CHANNELS_PER_UNIVERSE 512
 
+static unsigned long artPollKeepAliveLastSent = 0;
+static constexpr unsigned long ARTPOLL_KEEPALIVE_MS = 2500;
+
+static uint32_t artnetPollRxCount = 0;
+static uint32_t artnetDmxRxCount = 0;
+static uint32_t artnetDmxAcceptedCount = 0;
+static uint32_t artnetDropUniverseCount = 0;
+static uint32_t artnetDropModeCount = 0;
+static uint32_t artnetDropChannelCount = 0;
+static uint16_t artnetLastUniverse = 0;
+static uint16_t artnetLastChannels = 0;
+static uint8_t artnetLastSequence = 0;
+static IPAddress artnetLastSourceIP;
+static unsigned long artnetLastDebugLog = 0;
+
 // forward declarations
 static void handleDDPPacket(e131_packet_t* p, size_t packetLen);
 static void handleArtnetPollReply(IPAddress ipAddress);
@@ -103,10 +118,13 @@ void handleE131Packet(e131_packet_t* p, IPAddress clientIP, byte protocol, size_
   {
     if (packetLen < 10) return; // need at least art_opcode (offset 8, 2 bytes)
     if (p->art_opcode == ARTNET_OPCODE_OPPOLL) {
+      artnetPollRxCount++;
+      artPollKeepAliveLastSent = millis();
       handleArtnetPollReply(clientIP);
       return;
     }
     if (packetLen < 18) return; // need art_length (offset 16, 2 bytes) for DMX data
+    artnetDmxRxCount++;
     uni = p->art_universe;
     dmxChannels = htons(p->art_length);
     const int artNetMaxData = (packetLen >= 18) ? (int)(packetLen - 18) : 0; // art_data at offset 18; clamp so e131_data[dmxChannels] stays in bounds
@@ -115,6 +133,33 @@ void handleE131Packet(e131_packet_t* p, IPAddress clientIP, byte protocol, size_
     e131_data = p->art_data;
     seq = p->art_sequence_number;
     mde = REALTIME_MODE_ARTNET;
+
+    artnetLastUniverse = uni;
+    artnetLastChannels = dmxChannels;
+    artnetLastSequence = seq;
+    artnetLastSourceIP = clientIP;
+
+    if (dmxChannels <= 0) {
+      artnetDropChannelCount++;
+      return;
+    }
+
+    unsigned long now = millis();
+    if (now - artnetLastDebugLog > 2000) {
+      artnetLastDebugLog = now;
+      DEBUG_PRINTF_P(
+        PSTR("[ArtNet] RX dmx=%lu ok=%lu poll=%lu uni=%u ch=%u seq=%u cfgUni=%u mode=%u from=%s\n"),
+        artnetDmxRxCount,
+        artnetDmxAcceptedCount,
+        artnetPollRxCount,
+        uni,
+        dmxChannels,
+        seq,
+        e131Universe,
+        DMXMode,
+        clientIP.toString().c_str()
+      );
+    }
   } else if (protocol == P_E131) {
     if (packetLen < 126) return; // need up to property_values[0] (offset 125) and property_value_count (offset 123)
     // Ignore PREVIEW data (E1.31: 6.2.6)
@@ -152,7 +197,15 @@ void handleE131Packet(e131_packet_t* p, IPAddress clientIP, byte protocol, size_
   #endif
 
   // only listen for universes we're handling & allocated memory
-  if (uni < e131Universe || uni >= (e131Universe + E131_MAX_UNIVERSE_COUNT)) return;
+  if (uni < e131Universe || uni >= (e131Universe + E131_MAX_UNIVERSE_COUNT)) {
+    if (mde == REALTIME_MODE_ARTNET) artnetDropUniverseCount++;
+    return;
+  }
+
+  if (mde == REALTIME_MODE_ARTNET && DMXMode == DMX_MODE_DISABLED) {
+    artnetDropModeCount++;
+    return;
+  }
 
   unsigned previousUniverses = uni - e131Universe;
 
@@ -166,7 +219,22 @@ void handleE131Packet(e131_packet_t* p, IPAddress clientIP, byte protocol, size_
   // update status info
   realtimeIP = clientIP;
 
+  if (mde == REALTIME_MODE_ARTNET) artnetDmxAcceptedCount++;
+
   handleDMXData(uni, dmxChannels, e131_data, mde, previousUniverses);
+}
+
+void getArtnetDiagnostics(uint32_t& dmxRx, uint32_t& dmxAccepted, uint32_t& pollRx, uint32_t& dropUniverse, uint32_t& dropMode, uint32_t& dropChannels, uint16_t& lastUni, uint16_t& lastCh, uint8_t& lastSeq, IPAddress& lastSourceIP) {
+  dmxRx = artnetDmxRxCount;
+  dmxAccepted = artnetDmxAcceptedCount;
+  pollRx = artnetPollRxCount;
+  dropUniverse = artnetDropUniverseCount;
+  dropMode = artnetDropModeCount;
+  dropChannels = artnetDropChannelCount;
+  lastUni = artnetLastUniverse;
+  lastCh = artnetLastChannels;
+  lastSeq = artnetLastSequence;
+  lastSourceIP = artnetLastSourceIP;
 }
 
 void handleDMXData(uint16_t uni, uint16_t dmxChannels, uint8_t* e131_data, uint8_t mde, uint8_t previousUniverses) {
@@ -442,6 +510,18 @@ static void handleArtnetPollReply(IPAddress ipAddress) {
       sendArtnetPollReply(&artnetPollReply, ipAddress, e131ProxyUniverse);
     }
   #endif
+}
+
+void handleArtnetPollReplyKeepAlive() {
+  if (e131Port != ARTNET_DEFAULT_PORT) return;
+  if (!Network.isConnected()) return;
+
+  unsigned long now = millis();
+  if (now - artPollKeepAliveLastSent < ARTPOLL_KEEPALIVE_MS) return;
+  artPollKeepAliveLastSent = now;
+
+  IPAddress broadcastIP = ~Network.subnetMask() | Network.gatewayIP();
+  handleArtnetPollReply(broadcastIP);
 }
 
 static void prepareArtnetPollReply(ArtPollReply *reply) {

@@ -768,6 +768,30 @@ void serializeInfo(JsonObject root)
 
   root[F("lip")] = realtimeIP[0] == 0 ? "" : realtimeIP.toString();
 
+  uint32_t artnetDmxRx = 0;
+  uint32_t artnetDmxAccepted = 0;
+  uint32_t artnetPollRx = 0;
+  uint32_t artnetDropUniverse = 0;
+  uint32_t artnetDropMode = 0;
+  uint32_t artnetDropChannels = 0;
+  uint16_t artnetLastUni = 0;
+  uint16_t artnetLastCh = 0;
+  uint8_t artnetLastSeq = 0;
+  IPAddress artnetLastSrc;
+  getArtnetDiagnostics(artnetDmxRx, artnetDmxAccepted, artnetPollRx, artnetDropUniverse, artnetDropMode, artnetDropChannels, artnetLastUni, artnetLastCh, artnetLastSeq, artnetLastSrc);
+
+  JsonObject artnetInfo = root.createNestedObject(F("artnet"));
+  artnetInfo[F("rx")] = artnetDmxRx;
+  artnetInfo[F("ok")] = artnetDmxAccepted;
+  artnetInfo[F("poll")] = artnetPollRx;
+  artnetInfo[F("dropU")] = artnetDropUniverse;
+  artnetInfo[F("dropM")] = artnetDropMode;
+  artnetInfo[F("dropC")] = artnetDropChannels;
+  artnetInfo[F("uni")] = artnetLastUni;
+  artnetInfo[F("ch")] = artnetLastCh;
+  artnetInfo[F("seq")] = artnetLastSeq;
+  artnetInfo[F("ip")] = artnetLastSrc[0] == 0 ? "" : artnetLastSrc.toString();
+
   #ifdef WLED_ENABLE_WEBSOCKETS
   root[F("ws")] = ws.count();
   #else
