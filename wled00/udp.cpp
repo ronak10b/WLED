@@ -429,7 +429,11 @@ void realtimeLock(uint32_t timeoutMs, byte md)
     }
   }
 
-  if (realtimeTimeout != UINT32_MAX) {
+  // Art-Net should hold the last received frame until new Art-Net data arrives.
+  // If input type changes away from Art-Net, handleNotifications() exits realtime.
+  if (md == REALTIME_MODE_ARTNET && e131Port == ARTNET_DEFAULT_PORT) {
+    realtimeTimeout = UINT32_MAX;
+  } else {
     realtimeTimeout = (timeoutMs == 255001 || timeoutMs == 65000) ? UINT32_MAX : millis() + timeoutMs;
   }
   realtimeMode = md;
@@ -482,7 +486,12 @@ void handleNotifications()
     else                    strip.show();
   }
 
-  //unlock strip when realtime UDP times out
+  // If sync input type is no longer Art-Net, leave Art-Net realtime immediately.
+  if (realtimeMode == REALTIME_MODE_ARTNET && e131Port != ARTNET_DEFAULT_PORT) {
+    exitRealtime();
+  }
+
+  // unlock strip when realtime UDP times out
   if (realtimeMode && millis() > realtimeTimeout) exitRealtime();
 
   // Keep Art-Net discovery alive even if controller stops polling for a while.
