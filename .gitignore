@@ -20,7 +20,7 @@ platformio_release.ini
 replace_fs.py
 wled-update.sh
 
-/build_output/
+#/build_output/ #temp disabled in this branch to retain the build output for testing
 /node_modules/
 /logs/
 
